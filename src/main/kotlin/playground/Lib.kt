@@ -2,7 +2,7 @@ package playground
 
 error object NotFound
 
-inline fun <T : Any?, E1 : KError, E2: KError> (T | E1).onError(f: (E1) -> T | E2): T | E2 {
+inline fun <T : Any?, E1 : KError, E2: KError> (T | E1).ifError(f: (E1) -> T | E2): T | E2 {
     if (this is KError) {
         return f(this)
     } else {

@@ -41,7 +41,7 @@ class LMSService(private val repo: LMSRepository, private val auth: AuthService)
         }
     }
 
-    fun viewCourseDetails(courseId: Int): Pair<Course, List<Pair<Student, Progress?>>> {
+    fun viewCourseDetails(courseId: Int): Pair<Course, List<Pair<Student, Progress>>> {
         val user = auth.requireLogin()
         val course = repo.findCourseById(courseId) ?: error("Course not found")
         when (user.role) {
@@ -55,19 +55,19 @@ class LMSService(private val repo: LMSRepository, private val auth: AuthService)
         val enrolls = repo.enrollmentsByCourse(courseId)
         val details = enrolls.map { e ->
             val st = repo.findStudentById(e.studentId)!!
-            val pr = repo.progressByEnrollment(e.id)
+            val pr = repo.progressByEnrollment(e.id)!!
             st to pr
         }
         return course to details
     }
 
-    fun myProgress(): List<Triple<Course, Enrollment, Progress?>> {
+    fun myProgress(): List<Triple<Course, Enrollment, Progress>> {
         val user = auth.requireLogin()
         if (user.role != Role.STUDENT) error("Access denied: students only")
         val enrolls = repo.enrollmentsByStudent(user.linkedId!!)
         return enrolls.map { e ->
             val course = repo.findCourseById(e.courseId)!!
-            val pr = repo.progressByEnrollment(e.id)
+            val pr = repo.progressByEnrollment(e.id)!!
             Triple(course, e, pr)
         }
     }

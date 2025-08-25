@@ -3,13 +3,13 @@ package playground
 class AuthService(private val repo: LMSRepository) {
     private var current: User? = null
 
-    fun login(username: String, password: String): Boolean {
+    fun login(username: String, password: String): User? {
         val user = repo.findUserByUsername(username)
         if (user != null && user.password == password) {
             current = user
-            return true
+            return user
         }
-        return false
+        return null
     }
 
     fun logout() {
