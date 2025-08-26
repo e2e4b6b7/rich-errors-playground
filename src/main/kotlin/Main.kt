@@ -6,39 +6,47 @@ fun process(cmd: String, args: List<String>, auth: AuthService, service: LMSServ
             "help" -> printHelp()
 
             "login" -> {
-                if (auth.currentUser() != null) {
-                    println("Already logged in as ${auth.currentUser()!!.username}")
+                val currentUser = auth.currentUser()
+                if (currentUser !is KError) {
+                    println("Already logged in as ${currentUser.username}")
                     return
                 }
-                val username = args.getOrNull(0) ?: run {
-                    print("Username: ")
-                    readLine()?.trim().orEmpty()
+                val username = when (val arg = args.firstOrError()) {
+                    is Empty -> {
+                        print("Username: ")
+                        readLine()?.trim().orEmpty()
+                    }
+                    is String -> arg
                 }
                 print("Password: ")
                 val password = readLine()?.trim().orEmpty()
-                val user = auth.login(username, password)
-                if (user != null) {
-                    println("Logged in as ${user.username} [${user.role}]")
-                } else {
-                    println("Invalid credentials")
+                when (val user = auth.login(username, password)) {
+                    is User -> {
+                        println("Logged in as ${user.username} [${user.role}]")
+                    }
+                    is UserNotFound -> {
+                        println("User not found")
+                    }
+                    is IncorrectPassword -> {
+                        println("Invalid credentials")
+                    }
                 }
             }
 
             "logout" -> {
-                if (auth.currentUser() == null) {
-                    println("Not logged in")
-                    return
+                when (val user = auth.currentUser()) {
+                    is NotAuthenticated -> println("Not logged in")
+                    is User -> {
+                        println("Logged out ${user.username}")
+                        auth.logout()
+                    }
                 }
-                println("Logged out ${auth.currentUser()!!.username}")
-                auth.logout()
             }
 
             "whoami" -> {
-                val u = auth.currentUser()
-                if (u == null) {
-                    println("Not logged in")
-                } else {
-                    println("${u.username} [${u.role}]")
+                when (val user = auth.currentUser()) {
+                    is NotAuthenticated -> println("Not logged in")
+                    is User -> println("${user.username} [${user.role}]")
                 }
             }
 
@@ -48,14 +56,29 @@ fun process(cmd: String, args: List<String>, auth: AuthService, service: LMSServ
                     return
                 }
                 when (args[0].lowercase()) {
-                    "teachers" -> service.viewAllTeachers()
-                        .forEach { t -> println("#${t.id} ${t.name} <${t.email}>") }
+                    "teachers" -> {
+                        auth.currentUser().ifError {
+                            println("Not logged in")
+                            return
+                        }
+                        service.viewAllTeachers().forEach { t -> println("#${t.id} ${t.name} <${t.email}>") }
+                    }
 
-                    "students" -> service.viewAllStudents()
-                        .forEach { s -> println("#${s.id} ${s.name} <${s.email}>") }
+                    "students" -> {
+                        auth.currentUser().ifError {
+                            println("Not logged in")
+                            return
+                        }
+                        service.viewAllStudents().forEach { s -> println("#${s.id} ${s.name} <${s.email}>") }
+                    }
 
-                    "courses" -> service.viewAllCourses()
-                        .forEach { c -> println("#${c.id} ${c.title} (teacherId=${c.teacherId})") }
+                    "courses" -> {
+                        auth.currentUser().ifError {
+                            println("Not logged in")
+                            return
+                        }
+                        service.viewAllCourses().forEach { c -> println("#${c.id} ${c.title} (teacherId=${c.teacherId})") }
+                    }
 
                     else -> println("Unknown list target: ${args[0]}")
                 }
@@ -68,12 +91,30 @@ fun process(cmd: String, args: List<String>, auth: AuthService, service: LMSServ
                 }
                 when (args[0].lowercase()) {
                     "course" -> {
-                        val id = args.getOrNull(1)?.toIntOrNull()
-                        if (id == null) {
-                            println("Invalid id")
+                        val id = args.getOrError(1)?.toIntOrError().ifError {
+                            when (it) {
+                                is IndexOutOfBounds -> {
+                                    println("Usage: show course <id>")
+                                }
+                                is InvalidNumberFormat -> {
+                                    println("Invalid id")
+                                }
+                            }
                             return
                         }
-                        val (course, details) = service.viewCourseDetails(id)
+                        val result = service.viewCourseDetails(id)
+                        if (result is KError) {
+                            when (result) {
+                                is CourseNotFound -> {
+                                    println("Course not found")
+                                }
+                                is AccessDenied -> {
+                                    println("Access denied: ${result.reason}")
+                                }
+                            }
+                            return
+                        }
+                        val (course, details) = result
                         println(
                             "Course #${course.id}: ${course.title}\n  ${course.description}\n  Teacher: ${
                                 repo.findTeacherById(course.teacherId)!!.name
@@ -100,7 +141,11 @@ fun process(cmd: String, args: List<String>, auth: AuthService, service: LMSServ
                 }
                 when (args[0].lowercase()) {
                     "progress" -> {
-                        service.myProgress().forEach { (course, e, pr) ->
+                        val progress = service.myProgress().ifError {
+                            println("Access denied: ${it.reason}")
+                            return
+                        }
+                        progress.forEach { (course, e, pr) ->
                             println("${course.title}: ${pr.completedPercent}% (enrolled ${e.enrolledOn})")
                         }
                     }
@@ -116,7 +161,12 @@ fun process(cmd: String, args: List<String>, auth: AuthService, service: LMSServ
                 }
                 when (args[0].lowercase()) {
                     "dashboard" -> {
-                        val (teacher, stats) = service.teacherDashboard()
+                        val result = service.teacherDashboard()
+                        if (result is AccessDenied) {
+                            println("Access denied: ${result.reason}")
+                            return
+                        }
+                        val (teacher, stats) = result
                         println("Teacher: ${teacher.name}")
                         if (stats.isEmpty()) {
                             println("No courses yet")
@@ -133,7 +183,16 @@ fun process(cmd: String, args: List<String>, auth: AuthService, service: LMSServ
             }
 
             "users" -> {
-                service.viewAllUsers().forEach { u ->
+                val users = service.viewAllUsers()
+                if (users is KError) {
+                    when (users) {
+                        is AccessDenied -> {
+                            println("Access denied: ${users.reason}")
+                        }
+                    }
+                    return
+                }
+                users.forEach { u ->
                     println("#${u.id} ${u.username} role=${u.role} linkedId=${u.linkedId}")
                 }
             }
@@ -153,10 +212,9 @@ fun main() {
     println("Welcome to LMS CLI API Viewer")
     println("Type 'help' for commands. You must 'login' first.")
 
-    fun prompt() = if (auth.currentUser() != null) {
-        "${auth.currentUser()!!.username}> "
-    } else {
-        "> "
+    fun prompt() = when (val user = auth.currentUser()) {
+        is User -> "${user.username}> "
+        is NotAuthenticated -> "> "
     }
 
     loop@ while (true) {
