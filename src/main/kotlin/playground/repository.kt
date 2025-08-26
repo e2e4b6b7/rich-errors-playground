@@ -5,20 +5,20 @@ import java.time.LocalDate
 // A simple DB-like interface mimicking basic query operations.
 interface LMSRepository {
     // Users
-    fun findUserByUsername(username: String): User?
+    fun findUserByUsername(username: String): User | NotFound
     fun allUsers(): List<User>
 
     // Teachers
     fun allTeachers(): List<Teacher>
-    fun findTeacherById(id: Int): Teacher?
+    fun findTeacherById(id: Int): Teacher | NotFound
 
     // Students
     fun allStudents(): List<Student>
-    fun findStudentById(id: Int): Student?
+    fun findStudentById(id: Int): Student | NotFound
 
     // Courses
     fun allCourses(): List<Course>
-    fun findCourseById(id: Int): Course?
+    fun findCourseById(id: Int): Course | NotFound
     fun coursesByTeacher(teacherId: Int): List<Course>
 
     // Enrollments
@@ -27,7 +27,7 @@ interface LMSRepository {
     fun enrollmentsByCourse(courseId: Int): List<Enrollment>
 
     // Progress
-    fun progressByEnrollment(enrollmentId: Int): Progress?
+    fun progressByEnrollment(enrollmentId: Int): Progress | NotFound
 }
 
 // In-memory static repository implementation
@@ -74,22 +74,22 @@ class InMemoryLMSRepository : LMSRepository {
         User(7, username = "alex", password = "alex", role = Role.STUDENT, linkedId = 3)
     )
 
-    override fun findUserByUsername(username: String): User? = users.find { it.username.equals(username, ignoreCase = true) }
+    override fun findUserByUsername(username: String): User | NotFound = users.findOrError { it.username.equals(username, ignoreCase = true) }
     override fun allUsers(): List<User> = users
 
     override fun allTeachers(): List<Teacher> = teachers
-    override fun findTeacherById(id: Int): Teacher? = teachers.find { it.id == id }
+    override fun findTeacherById(id: Int): Teacher | NotFound = teachers.findOrError { it.id == id }
 
     override fun allStudents(): List<Student> = students
-    override fun findStudentById(id: Int): Student? = students.find { it.id == id }
+    override fun findStudentById(id: Int): Student | NotFound = students.findOrError { it.id == id }
 
     override fun allCourses(): List<Course> = courses
-    override fun findCourseById(id: Int): Course? = courses.find { it.id == id }
+    override fun findCourseById(id: Int): Course | NotFound = courses.findOrError { it.id == id }
     override fun coursesByTeacher(teacherId: Int): List<Course> = courses.filter { it.teacherId == teacherId }
 
     override fun enrollments(): List<Enrollment> = enrollments
     override fun enrollmentsByStudent(studentId: Int): List<Enrollment> = enrollments.filter { it.studentId == studentId }
     override fun enrollmentsByCourse(courseId: Int): List<Enrollment> = enrollments.filter { it.courseId == courseId }
 
-    override fun progressByEnrollment(enrollmentId: Int): Progress? = progresses.find { it.enrollmentId == enrollmentId }
+    override fun progressByEnrollment(enrollmentId: Int): Progress | NotFound = progresses.findOrError { it.enrollmentId == enrollmentId }
 }

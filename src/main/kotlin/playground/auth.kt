@@ -1,24 +1,26 @@
 package playground
 
-class AuthService(private val repo: LMSRepository) {
-    private var current: User? = null
+error object UserNotFound
+error object IncorrectPassword
+error object NotAuthenticated
 
-    fun login(username: String, password: String): User? {
-        val user = repo.findUserByUsername(username)
-        if (user != null && user.password == password) {
-            current = user
-            return user
-        }
-        return null
+class AuthService(private val repo: LMSRepository) {
+    private var current: User | NotAuthenticated = NotAuthenticated
+
+    fun login(username: String, password: String): User | UserNotFound | IncorrectPassword {
+        val user = repo.findUserByUsername(username).ifError { return UserNotFound }
+        if (user.password != password) return IncorrectPassword
+        current = user
+        return user
     }
 
     fun logout() {
-        current = null
+        current = NotAuthenticated
     }
 
-    fun currentUser(): User? = current
+    fun currentUser(): User | NotAuthenticated = current
 
     fun requireLogin(): User {
-        return current ?: throw IllegalStateException("Not authenticated. Please login first.")
+        return current.ifError { throw IllegalStateException("Not authenticated. Please login first.") }
     }
 }

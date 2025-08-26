@@ -1,11 +1,14 @@
 package playground
 
+error class AccessDenied(val reason: String)
+error object CourseNotFound
+
 class LMSService(private val repo: LMSRepository, private val auth: AuthService) {
 
     // Admin only
-    fun viewAllUsers(): List<User> {
+    fun viewAllUsers(): List<User> | AccessDenied {
         val user = auth.requireLogin()
-        if (user.role != Role.ADMIN) error("Access denied: admin only")
+        if (user.role != Role.ADMIN) AccessDenied("Access denied: admin only")
         return repo.allUsers()
     }
 
@@ -41,15 +44,15 @@ class LMSService(private val repo: LMSRepository, private val auth: AuthService)
         }
     }
 
-    fun viewCourseDetails(courseId: Int): Pair<Course, List<Pair<Student, Progress>>> {
+    fun viewCourseDetails(courseId: Int): Pair<Course, List<Pair<Student, Progress>>> | CourseNotFound | AccessDenied {
         val user = auth.requireLogin()
-        val course = repo.findCourseById(courseId) ?: error("Course not found")
+        val course = repo.findCourseById(courseId).ifError { return CourseNotFound }
         when (user.role) {
             Role.ADMIN -> {}
-            Role.TEACHER -> if (course.teacherId != user.linkedId) error("Access denied: not your course")
+            Role.TEACHER -> if (course.teacherId != user.linkedId) return AccessDenied("Access denied: not your course")
             Role.STUDENT -> {
                 val my = repo.enrollmentsByStudent(user.linkedId!!).any { it.courseId == courseId }
-                if (!my) error("Access denied: you are not enrolled")
+                if (!my) return AccessDenied("Access denied: you are not enrolled")
             }
         }
         val enrolls = repo.enrollmentsByCourse(courseId)
@@ -61,9 +64,9 @@ class LMSService(private val repo: LMSRepository, private val auth: AuthService)
         return course to details
     }
 
-    fun myProgress(): List<Triple<Course, Enrollment, Progress>> {
+    fun myProgress(): List<Triple<Course, Enrollment, Progress>> | AccessDenied {
         val user = auth.requireLogin()
-        if (user.role != Role.STUDENT) error("Access denied: students only")
+        if (user.role != Role.STUDENT) return AccessDenied("Access denied: students only")
         val enrolls = repo.enrollmentsByStudent(user.linkedId!!)
         return enrolls.map { e ->
             val course = repo.findCourseById(e.courseId)!!
@@ -72,9 +75,9 @@ class LMSService(private val repo: LMSRepository, private val auth: AuthService)
         }
     }
 
-    fun teacherDashboard(): Pair<Teacher, List<Pair<Course, Int>>> {
+    fun teacherDashboard(): Pair<Teacher, List<Pair<Course, Int>>> | AccessDenied {
         val user = auth.requireLogin()
-        if (user.role != Role.TEACHER) error("Access denied: teachers only")
+        if (user.role != Role.TEACHER) return AccessDenied("Access denied: teachers only")
         val teacher = repo.findTeacherById(user.linkedId!!)!!
         val courses = repo.coursesByTeacher(teacher.id)
         val stats = courses.map { c -> c to repo.enrollmentsByCourse(c.id).size }
